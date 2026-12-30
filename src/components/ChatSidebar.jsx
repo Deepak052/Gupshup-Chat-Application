@@ -1,384 +1,386 @@
-import React, { useState, useEffect } from "react";
-import { Plus, MoreVertical, Archive, Menu } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Plus, MoreVertical, Archive, ArrowLeft, BellOff, Star, X, Settings } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import OptionsModal from "../Pages/Modals/OptionsModal";
 import NewChatOverlay from "../Pages/Modals/NewChatOverlay";
 import api from "../utils/api.js";
-import socket from "../socket"; // Import socket instance
+import { formatChatForList } from "../utils/chatUtils";
 
-const ChatSidebar = ({ onSelectChat }) => {
-  const [activeTab, setActiveTab] = useState("All");
+const ChatSidebar = ({
+  chatList,
+  setChatList,
+  allUsers,
+  onlineUsers = [],
+  selectedChatId,
+  isLoading,
+  error,
+  activeTab,
+  setActiveTab,
+  showArchived,
+  setShowArchived,
+  isNewChatOpen,
+  setIsNewChatOpen,
+  newChatGroupMode,
+  setNewChatGroupMode,
+  showStarredModal,
+  setShowStarredModal,
+  onSelectChat,
+}) => {
   const [search, setSearch] = useState("");
-  const [isOpen, setIsOpen] = useState(false);
   const [openOptionModal, setOpenOptionModal] = useState(false);
-  const [isNewChatOpen, setIsNewChatOpen] = useState(false);
-  const [chatList, setChatList] = useState([]);
-  const [allUsers, setAllUsers] = useState([]);
-  const [isUsersLoaded, setIsUsersLoaded] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [starredMessages, setStarredMessages] = useState([]);
+  const [loadingStarred, setLoadingStarred] = useState(false);
+  const [actionError, setActionError] = useState(null);
   const navigate = useNavigate();
   const currentUserId = localStorage.getItem("userId");
 
+  // Load starred messages when modal opens
   useEffect(() => {
-    const fetchChats = async () => {
-      setIsLoading(true);
-      setError(null);
-
+    if (!showStarredModal) return;
+    let active = true;
+    (async () => {
+      setLoadingStarred(true);
       try {
-        const accessToken = localStorage.getItem("accessToken");
-        if (!accessToken) {
-          setError("Please log in to view chats.");
-          setIsLoading(false);
-          navigate("/login");
-          return;
-        }
-
-        const res = await api.get("/chat", {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        });
-
-        console.log("response from chat ", res.data);
-
-        if (Array.isArray(res.data.chats)) {
-          const formattedChats = await Promise.all(
-            res.data.chats.map(async (chat) => {
-              let chatName = "Unknown Chat";
-              let avatar = "https://randomuser.me/api/portraits/lego/1.jpg";
-              let lastMessage = "";
-
-              // Fetch the latest message for the chat
-              try {
-                const messagesRes = await api.get(`/message/${chat._id}`, {
-                  headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                  },
-                });
-                if (messagesRes.data.messages.length > 0) {
-                  const latestMessage =
-                    messagesRes.data.messages[
-                      messagesRes.data.messages.length - 1
-                    ];
-                  lastMessage = latestMessage.content;
-                }
-              } catch (err) {
-                console.error(
-                  `Error fetching messages for chat ${chat._id}:`,
-                  err
-                );
-              }
-
-              if (chat.isGroupChat) {
-                chatName = chat.chatName || "Unnamed Group";
-                avatar = "https://randomuser.me/api/portraits/lego/3.jpg";
-              } else {
-                const otherUser = chat.members.find(
-                  (member) => member._id !== currentUserId
-                );
-                const user = allUsers.find((u) => u.id === otherUser?._id);
-                chatName = user
-                  ? user.name
-                  : otherUser?.email || "Unknown User";
-                avatar =
-                  user?.avatar ||
-                  "https://randomuser.me/api/portraits/lego/2.jpg";
-              }
-
-              return {
-                id: chat._id,
-                targetUserId: chat.isGroupChat ? null : chat.members.find((member) => member._id !== currentUserId)?._id,
-                name: chatName,
-                avatar,
-                lastMessage,
-                time: chat.updatedAt
-                  ? new Date(chat.updatedAt).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
-                  : "",
-                unread: chat.unread || 0,
-                isFavourite: chat.isFavourite || false,
-                isGroup: chat.isGroupChat || false,
-              };
-            })
-          );
-          setChatList(formattedChats);
-        } else {
-          setChatList([]);
-          setError("Failed to load chats: Invalid data format");
+        const res = await api.get("/message/starred");
+        if (active && res.data.success) {
+          setStarredMessages(res.data.messages || []);
         }
       } catch (err) {
-        console.error("Error fetching chats:", err);
-        setChatList([]);
-        setError("Failed to load chats. Please try again later.");
+        console.error("Failed to fetch starred messages:", err);
       } finally {
-        setIsLoading(false);
+        if (active) setLoadingStarred(false);
       }
-    };
-
-    if (isUsersLoaded) {
-      fetchChats();
-    }
-  }, [navigate, isUsersLoaded, allUsers, currentUserId]);
-
-  useEffect(() => {
-    const fetchUsers = async () => {
-      try {
-        console.log("useEffect: Starting fetchUsers...");
-        const token = localStorage.getItem("accessToken");
-        if (!token) {
-          console.log("useEffect: No token found, setting allUsers to empty.");
-          setAllUsers([]);
-          return;
-        }
-
-        const res = await api.get("/users/get-all-users", {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        console.log("chat sidebar all users data ", res.data);
-
-        const users = Array.isArray(res.data.data)
-          ? res.data.data
-              .filter((user) => user._id !== currentUserId)
-              .map((user) => ({
-                id: user._id,
-                name:
-                  `${user.firstName || ""} ${user.lastName || ""}`.trim() ||
-                  user.email ||
-                  "Unknown User",
-                avatar:
-                  user.avatar ||
-                  "https://randomuser.me/api/portraits/lego/2.jpg",
-                status: user.status || "Available",
-              }))
-          : [];
-        console.log("useEffect: Processed users:", users);
-        setAllUsers(users);
-      } catch (err) {
-        console.error("Error fetching users:", err);
-        setAllUsers([]);
-      } finally {
-        setIsUsersLoaded(true);
-      }
-    };
-
-    fetchUsers();
-  }, [currentUserId]);
-
-  useEffect(() => {
-    socket.on("group-created", ({ chat }) => {
-      if (chat.members.includes(currentUserId)) {
-        const newChat = {
-          id: chat._id,
-          name: chat.chatName || "Unnamed Group",
-          avatar: "https://randomuser.me/api/portraits/lego/3.jpg",
-          lastMessage: "",
-          time: new Date(chat.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          unread: 0,
-          isFavourite: false,
-          isGroup: chat.isGroupChat || false,
-        };
-        setChatList((prev) => [...prev, newChat]);
-      }
-    });
-
+    })();
     return () => {
-      socket.off("group-created");
+      active = false;
     };
-  }, [currentUserId]);
+  }, [showStarredModal]);
 
   const handleStartNewChat = async (userId, groupChat = null) => {
+    setActionError(null);
     try {
-      const accessToken = localStorage.getItem("accessToken");
       let newChat;
-
       if (groupChat) {
-        // Handle group chat
-        newChat = groupChat;
+        newChat = formatChatForList(groupChat, currentUserId, allUsers);
       } else {
-        // Handle one-on-one chat
-        if (!userId) {
-          setError("User ID is required to start a chat.");
-          return;
-        }
-
-        const res = await api.post(
-          "/chat",
-          { userId },
-          {
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-            },
-          }
-        );
-
+        if (!userId) return;
+        const res = await api.post("/chat", { userId });
         if (!res.data.success) {
-          throw new Error("Failed to create one-on-one chat.");
+          throw new Error("Failed to create chat.");
         }
-
-        const user = allUsers.find((u) => u.id === userId);
-        newChat = {
-          id: res.data.chat._id,
-          name: user?.name || "New Chat",
-          avatar:
-            user?.avatar || "https://randomuser.me/api/portraits/lego/1.jpg",
-          lastMessage: "",
-          time: new Date(res.data.chat.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          unread: 0,
-          isFavourite: false,
-          isGroup: false,
-          targetUserId: userId,
-        };
+        newChat = formatChatForList(res.data.chat, currentUserId, allUsers);
       }
 
+      if (!newChat) return;
+
       setChatList((prev) => {
-        // Avoid duplicates by checking if the chat already exists
-        if (prev.some((chat) => chat.id === newChat.id)) {
+        if (prev.some((c) => c.id === newChat.id)) {
           return prev;
         }
-        return [...prev, newChat];
+        return [newChat, ...prev];
       });
       setIsNewChatOpen(false);
+      setNewChatGroupMode(false);
       onSelectChat(newChat);
     } catch (err) {
       console.error("Error starting new chat:", err);
-      setError("Failed to start new chat.");
+      setActionError(err.response?.data?.message || "Failed to start chat.");
     }
   };
 
+  const archivedCount = chatList.filter((c) => c.isArchived).length;
+
   const filteredChats = chatList.filter((chat) => {
     if (!chat || !chat.id || !chat.name) return false;
+    if (showArchived ? !chat.isArchived : chat.isArchived) return false;
+    const matchesSearch = chat.name
+      .toLowerCase()
+      .includes(search.toLowerCase());
+    if (!matchesSearch) return false;
+    if (showArchived) return true;
     return (
-      chat.name.toLowerCase().includes(search.toLowerCase()) &&
-      (activeTab === "All" ||
-        (activeTab === "Unread" && chat.unread > 0) ||
-        (activeTab === "Favourites" && chat.isFavourite) ||
-        (activeTab === "Groups" && chat.isGroup))
+      activeTab === "All" ||
+      (activeTab === "Unread" && chat.unread > 0) ||
+      (activeTab === "Favourites" && chat.isFavourite) ||
+      (activeTab === "Groups" && chat.isGroup)
     );
   });
 
   return (
-    <>
-      <button
-        className="md:hidden fixed top-5 left-1 z-50 p-2 bg-gray-700 rounded-full text-white"
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <Menu className="w-3 h-3" />
-      </button>
-      <div
-        id="allchat"
-        className={`h-screen w-full md:w-80 bg-[#1e1e1e] text-white overflow-y-auto border-r border-gray-700 fixed md:sticky top-0 transition-transform duration-300 ${
-          isOpen ? "translate-x-0" : "-translate-x-full"
-        } md:translate-x-0 z-40`}
-      >
-        <div className="p-4 flex items-center justify-between">
-          <h1 className="text-xl font-bold sm:ml-0 ml-8">Gupshup</h1>
-          <div className="flex items-center space-x-3">
-            <Plus
-              className="w-5 h-5 cursor-pointer"
-              onClick={() => setIsNewChatOpen(true)}
-            />
-            <MoreVertical
-              className="w-5 h-5 cursor-pointer"
-              onClick={() => setOpenOptionModal(!openOptionModal)}
-            />
-            <NewChatOverlay
-              isOpen={isNewChatOpen}
-              onClose={() => setIsNewChatOpen(false)}
-              users={allUsers}
-              onStartChat={handleStartNewChat}
-            />
-          </div>
+    <div className="h-screen w-full md:w-80 bg-[#1e1e1e] text-white flex flex-col border-r border-gray-700 relative">
+      {/* Header */}
+      <div className="p-4 flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center space-x-2">
+          {showArchived && (
+            <button
+              type="button"
+              onClick={() => setShowArchived(false)}
+              className="text-gray-300 hover:text-white"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
+          <h1 className="text-xl font-bold">
+            {showArchived ? "Archived" : "Gupshup"}
+          </h1>
+        </div>
+        <div className="flex items-center space-x-3 relative">
+          <button
+            type="button"
+            title="New chat"
+            onClick={() => {
+              setNewChatGroupMode(false);
+              setIsNewChatOpen(true);
+            }}
+            className="hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+          >
+            <Plus className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            title="Settings"
+            onClick={() => navigate("/settings")}
+            className="md:hidden hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            title="More options"
+            onClick={() => setOpenOptionModal((prev) => !prev)}
+            className="hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+          >
+            <MoreVertical className="w-5 h-5" />
+          </button>
           <OptionsModal
             isOpen={openOptionModal}
             onClose={() => setOpenOptionModal(false)}
+            onNewGroup={() => {
+              setOpenOptionModal(false);
+              setNewChatGroupMode(true);
+              setIsNewChatOpen(true);
+            }}
+            onStarredMessages={() => {
+              setOpenOptionModal(false);
+              setShowStarredModal(true);
+            }}
+            onOpenSettings={() => {
+              setOpenOptionModal(false);
+              navigate("/settings");
+            }}
+            onOpenProfile={() => {
+              setOpenOptionModal(false);
+              navigate("/profile");
+            }}
           />
         </div>
-        <div className="px-4 mb-2">
-          <input
-            type="text"
-            placeholder="Search or start a new chat"
-            className="w-full rounded-full bg-[#2a2a2a] py-2 px-4 text-sm placeholder-gray-400 focus:outline-none"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-        <div className="px-2 flex space-x-1 mb-4 text-sm flex-wrap gap-y-2">
+      </div>
+
+      {/* Search */}
+      <div className="px-4 mb-2 flex-shrink-0">
+        <input
+          type="text"
+          placeholder="Search chats"
+          className="w-full rounded-full bg-[#2a2a2a] py-2 px-4 text-sm placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-green-500"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </div>
+
+      {/* Filter Tabs */}
+      {!showArchived && (
+        <div className="px-3 flex space-x-1.5 mb-3 text-xs flex-wrap gap-y-2 flex-shrink-0">
           {["All", "Unread", "Favourites", "Groups"].map((tab) => (
             <button
               key={tab}
+              type="button"
               onClick={() => setActiveTab(tab)}
-              className={`px-3 py-1 rounded-full ${
+              className={`px-3 py-1 rounded-full transition ${
                 activeTab === tab
-                  ? "bg-green-600 text-white"
-                  : "bg-[#2a2a2a] text-gray-300"
+                  ? "bg-green-600 text-white preserve-color"
+                  : "bg-[#2a2a2a] text-gray-300 hover:bg-[#333333]"
               }`}
             >
               {tab}
             </button>
           ))}
         </div>
-        <div className="flex items-center space-x-2 px-4 text-gray-400 text-sm mb-2">
-          <Archive className="w-4 h-4" />
-          <span>Archived</span>
+      )}
+
+      {/* Archived row */}
+      {!showArchived && archivedCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setShowArchived(true)}
+          className="flex items-center justify-between px-4 py-2.5 text-gray-300 hover:bg-[#2a2a2a] text-sm border-b border-gray-800 flex-shrink-0"
+        >
+          <span className="flex items-center space-x-3">
+            <Archive className="w-4 h-4 text-green-500" />
+            <span>Archived</span>
+          </span>
+          <span className="text-xs text-green-400 font-semibold">
+            {archivedCount}
+          </span>
+        </button>
+      )}
+
+      {actionError && (
+        <div className="mx-4 my-2 px-3 py-2 text-xs text-red-400 bg-red-500/10 rounded-md">
+          {actionError}
         </div>
-        <div>
-          {isLoading ? (
-            <div className="p-4 text-gray-400 text-sm">Loading chats...</div>
-          ) : error ? (
-            <div className="p-4 text-red-400 text-sm">{error}</div>
-          ) : filteredChats.length === 0 ? (
-            <div className="p-4 text-gray-400 text-sm">No chats found.</div>
-          ) : (
-            filteredChats.map((chat) => (
+      )}
+
+      {/* Chat List */}
+      <div className="flex-1 overflow-y-auto">
+        {isLoading ? (
+          <div className="p-4 text-gray-400 text-sm">Loading chats...</div>
+        ) : error ? (
+          <div className="p-4 text-red-400 text-sm">{error}</div>
+        ) : filteredChats.length === 0 ? (
+          <div className="p-6 text-center text-gray-400 text-sm space-y-2">
+            <p>{showArchived ? "No archived chats." : "No chats found."}</p>
+            {!showArchived && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewChatGroupMode(false);
+                  setIsNewChatOpen(true);
+                }}
+                className="text-green-400 hover:underline text-xs"
+              >
+                Start a new chat
+              </button>
+            )}
+          </div>
+        ) : (
+          filteredChats.map((chat) => {
+            const isOnline =
+              !chat.isGroup &&
+              chat.targetUserId &&
+              onlineUsers.includes(chat.targetUserId);
+            const isSelected = chat.id === selectedChatId;
+
+            return (
               <div
                 key={chat.id}
-                className="flex items-center px-4 py-2 hover:bg-[#2a2a2a] cursor-pointer relative"
-                onClick={() => {
-                  console.log("Selected chat ID:", chat.id);
-                  onSelectChat(chat);
-                  setIsOpen(false);
-                }}
+                className={`flex items-center px-4 py-3 cursor-pointer relative transition ${
+                  isSelected ? "bg-[#2a3942]" : "hover:bg-[#2a2a2a]"
+                }`}
+                onClick={() => onSelectChat(chat)}
               >
-                <img
-                  src={chat.avatar}
-                  alt={chat.name}
-                  className="w-12 h-12 rounded-full object-cover"
-                />
-                <div className="ml-3 flex-1">
-                  <div className="flex justify-between">
-                    <h2 className="font-semibold text-sm">{chat.name}</h2>
-                    <span className="text-xs text-gray-400">{chat.time}</span>
-                  </div>
-                  <p className="text-xs text-gray-400 truncate">
-                    {chat.lastMessage
-                      ? chat.lastMessage.length > 30
-                        ? chat.lastMessage.slice(0, 30) + "..."
-                        : chat.lastMessage
-                      : "No messages yet"}
-                  </p>
+                <div className="relative flex-shrink-0">
+                  <img
+                    src={chat.avatar}
+                    alt={chat.name}
+                    className="w-12 h-12 rounded-full object-cover"
+                  />
+                  {isOnline && (
+                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-green-500 border-2 border-[#1e1e1e] preserve-color" />
+                  )}
                 </div>
-                {chat.unread > 0 && (
-                  <div className="absolute right-4 bottom-3 bg-green-500 text-xs text-white w-5 h-5 rounded-full flex items-center justify-center font-bold">
-                    {chat.unread}
+                <div className="ml-3 flex-1 min-w-0">
+                  <div className="flex justify-between items-center">
+                    <h2 className="font-semibold text-sm truncate flex items-center gap-1">
+                      <span className="truncate">{chat.name}</span>
+                      {chat.isFavourite && (
+                        <Star className="w-3 h-3 text-yellow-400 fill-yellow-400 flex-shrink-0" />
+                      )}
+                      {chat.isMuted && (
+                        <BellOff className="w-3 h-3 text-gray-400 flex-shrink-0" />
+                      )}
+                    </h2>
+                    <span className="text-[11px] text-gray-400 flex-shrink-0 ml-2">
+                      {chat.time}
+                    </span>
                   </div>
-                )}
+                  <div className="flex justify-between items-center mt-0.5">
+                    <p className="text-xs text-gray-400 truncate">
+                      {chat.lastMessage || "No messages yet"}
+                    </p>
+                    {chat.unread > 0 && (
+                      <div className="ml-2 bg-green-500 text-[11px] text-white min-w-[20px] h-5 px-1.5 rounded-full flex items-center justify-center font-bold flex-shrink-0 preserve-color">
+                        {chat.unread}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            ))
-          )}
-        </div>
+            );
+          })
+        )}
       </div>
-    </>
+
+      {/* New Chat / New Group Overlay */}
+      <NewChatOverlay
+        isOpen={isNewChatOpen}
+        initialGroupMode={newChatGroupMode}
+        onClose={() => {
+          setIsNewChatOpen(false);
+          setNewChatGroupMode(false);
+        }}
+        users={allUsers}
+        onStartChat={handleStartNewChat}
+      />
+
+      {/* Starred Messages Modal */}
+      {showStarredModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex">
+          <div className="w-full md:w-96 h-full bg-[#111b21] text-white flex flex-col p-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-700">
+              <div className="flex items-center space-x-2">
+                <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
+                <h2 className="text-lg font-semibold">Starred Messages</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStarredModal(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-3 space-y-3">
+              {loadingStarred ? (
+                <p className="text-sm text-gray-400">Loading starred messages...</p>
+              ) : starredMessages.length === 0 ? (
+                <p className="text-sm text-gray-400 text-center mt-10">
+                  No starred messages yet. Hover a message in a chat and click the star icon.
+                </p>
+              ) : (
+                starredMessages.map((msg) => {
+                  const senderName = `${msg.sender?.firstName || ""} ${msg.sender?.lastName || ""}`.trim() || "Unknown";
+                  return (
+                    <div
+                      key={msg._id}
+                      className="bg-[#202c33] rounded-lg p-3 space-y-1 cursor-pointer hover:bg-[#2a3942]"
+                      onClick={() => {
+                        const targetChat = chatList.find((c) => c.id === msg.chat?._id);
+                        if (targetChat) {
+                          onSelectChat(targetChat);
+                          setShowStarredModal(false);
+                        }
+                      }}
+                    >
+                      <div className="flex justify-between text-xs text-green-400">
+                        <span>{senderName}</span>
+                        <span className="text-gray-400">
+                          {new Date(msg.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-sm text-gray-100 break-words">
+                        {msg.content ||
+                          (msg.attachments?.length ? `📎 ${msg.attachments[0].name || "Attachment"}` : "")}
+                      </p>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          <div className="flex-1" onClick={() => setShowStarredModal(false)} />
+        </div>
+      )}
+    </div>
   );
 };
 

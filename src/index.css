@@ -5,15 +5,45 @@
 body {
   margin: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: #111b21;
+  color: #ffffff;
+}
+
+/* Light theme subtle adaptation */
+[data-theme="light"] body {
+  background-color: #f0f2f5;
+  color: #111b21;
+}
+
+[data-theme="light"] .gupshup-app {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+
+[data-theme="light"] .gupshup-app img,
+[data-theme="light"] .gupshup-app video,
+[data-theme="light"] .gupshup-app .preserve-color {
+  filter: invert(1) hue-rotate(180deg);
 }
 
 ::-webkit-scrollbar {
-  display: none;
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.35);
+  border-radius: 9999px;
 }
 
 .scrollbar-hide {
   -ms-overflow-style: none;
-  /* IE and Edge */
   scrollbar-width: none;
-  /* Firefox */
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }

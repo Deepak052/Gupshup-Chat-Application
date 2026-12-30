@@ -1,22 +1,14 @@
-// src/pages/SignupPage.jsx
 import { useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import AuthForm from "../components/AuthForm";
-import { AuthContext } from "../App";
-import axios from "axios";
-import { Api_url } from "../utils/constant";
-
-// Demo-only OTP store, replace with your backend/API logic in real use!
-const otpStore = {};
+import { AuthContext } from "../context/AuthContext";
+import api from "../utils/api";
 
 const SignupPage = () => {
-  const { setIsAuthenticated } = useContext(AuthContext);
+  const { setIsAuthenticated, setCurrentUser } = useContext(AuthContext);
   const navigate = useNavigate();
 
-  // Fully functional async handler for use with AuthForm's async handleSubmit
   const handleSignup = async ({ email, firstName, lastName, otp, action }) => {
-    const baseUrl = `${Api_url}users`;
-
     // STEP 1: Send OTP
     if (action === "send-otp") {
       if (!/^\S+@\S+\.\S+$/.test(email)) {
@@ -26,12 +18,15 @@ const SignupPage = () => {
         throw new Error("Please enter both first name and last name.");
       }
       try {
-        const response = await axios.post(`${baseUrl}/signup`, {
+        const response = await api.post("/users/signup", {
           email,
           firstName,
           lastName,
         });
-        return { message: response.data.message || "OTP sent to your email" };
+        return {
+          message: response.data.message || "OTP sent to your email",
+          devOtp: response.data.data?.devOtp || "",
+        };
       } catch (error) {
         throw new Error(
           error.response?.data?.message ||
@@ -46,20 +41,22 @@ const SignupPage = () => {
         throw new Error("Please enter both first name and last name.");
       }
       try {
-        const response = await axios.post(`${baseUrl}/signup-verify`, {
+        const response = await api.post("/users/signup-verify", {
           email,
           otp,
           firstName,
           lastName,
+          fcmToken: "noToken",
         });
-        const { accessToken, refreshToken, _id } = response.data.data;
-        // Store tokens for authentication
+        const userData = response.data.data;
+        const { accessToken, refreshToken, _id } = userData;
         localStorage.setItem("accessToken", accessToken);
         localStorage.setItem("refreshToken", refreshToken);
         localStorage.setItem("userId", _id);
         localStorage.setItem("isAuthenticated", "true");
+        setCurrentUser(userData);
         setIsAuthenticated(true);
-        setTimeout(() => navigate("/"), 500); // Navigate to dashboard after short delay
+        navigate("/");
         return { message: "Account created successfully!" };
       } catch (error) {
         throw new Error(
@@ -73,7 +70,7 @@ const SignupPage = () => {
   };
 
   return (
-    <div className="h-screen flex items-center justify-center bg-[#111b21]">
+    <div className="min-h-screen flex items-center justify-center bg-[#111b21] px-4">
       <div className="w-full max-w-md space-y-4">
         <AuthForm mode="signup" onSubmit={handleSignup} />
         <p className="text-center text-gray-400 text-sm">

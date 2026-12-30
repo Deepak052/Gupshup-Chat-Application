@@ -1,6 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { Phone, PhoneOff, Mic, MicOff, Video, VideoOff } from "lucide-react";
 import socket from "../socket";
+
+const ICE_SERVERS = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:global.stun.twilio.com:3478" },
+  ],
+};
 
 const VideoCall = ({
   chatId,
@@ -16,230 +23,285 @@ const VideoCall = ({
   const [callEnded, setCallEnded] = useState(false);
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [isVideoMuted, setIsVideoMuted] = useState(false);
-  const [isVideoMuted, setIsVideoMuted] = useState(false);
   const [isCalling, setIsCalling] = useState(false);
   const [remoteStream, setRemoteStream] = useState(null);
-  
-  const myVideo = useRef();
-  const connectionRef = useRef();
-  const streamRef = useRef(null);
+  const [statusMessage, setStatusMessage] = useState("");
+  const [mediaError, setMediaError] = useState("");
 
-  // Audio Context for Ringing
+  const connectionRef = useRef(null);
+  const streamRef = useRef(null);
   const audioContextRef = useRef(null);
   const intervalRef = useRef(null);
+  const hasEndedRef = useRef(false);
 
-  const startRinging = () => {
-    if (!audioContextRef.current) {
-      audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
-    }
-    const playTone = () => {
-      const ctx = audioContextRef.current;
-      if (!ctx || ctx.state === "closed") return;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(440, ctx.currentTime);
-      osc.frequency.setValueAtTime(480, ctx.currentTime + 0.1);
-      
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 0.05);
-      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5);
-      
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 1.5);
-    };
-
-    playTone();
-    intervalRef.current = setInterval(playTone, 3000);
-  };
-
-  const stopRinging = () => {
+  const stopRinging = useCallback(() => {
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
     if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-      audioContextRef.current.close().catch(console.error);
+      audioContextRef.current.close().catch(() => {});
       audioContextRef.current = null;
     }
-  };
+  }, []);
+
+  const cleanupMediaAndPeer = useCallback(() => {
+    stopRinging();
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (connectionRef.current) {
+      connectionRef.current.close();
+      connectionRef.current = null;
+    }
+  }, [stopRinging]);
+
+  const finishCall = useCallback(
+    (emitEnd = false, emitReject = false) => {
+      if (hasEndedRef.current) return;
+      hasEndedRef.current = true;
+      setCallEnded(true);
+      const target = isReceivingCall ? callerSocketId : targetUserId;
+      if (emitReject && target) {
+        socket.emit("call-rejected", { to: target });
+      } else if (emitEnd && target) {
+        socket.emit("end-call", { to: target });
+      }
+      cleanupMediaAndPeer();
+      onEndCall();
+    },
+    [isReceivingCall, callerSocketId, targetUserId, cleanupMediaAndPeer, onEndCall]
+  );
+
+  const startRinging = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioContextRef.current) {
+        audioContextRef.current = new AudioCtx();
+      }
+      const playTone = () => {
+        const ctx = audioContextRef.current;
+        if (!ctx || ctx.state === "closed") return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(440, ctx.currentTime);
+        osc.frequency.setValueAtTime(480, ctx.currentTime + 0.1);
+
+        gain.gain.setValueAtTime(0, ctx.currentTime);
+        gain.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.05);
+        gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.2);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 1.2);
+      };
+
+      playTone();
+      intervalRef.current = setInterval(playTone, 3000);
+    } catch {
+      // Ignore autoplay errors
+    }
+  }, []);
 
   useEffect(() => {
+    let active = true;
+
     navigator.mediaDevices
-      .getUserMedia({ video: true, audio: true })
+      ?.getUserMedia({ video: true, audio: true })
       .then((currentStream) => {
+        if (!active) {
+          currentStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         setStream(currentStream);
         streamRef.current = currentStream;
       })
-      .catch((err) => console.error("Failed to get local stream", err));
+      .catch((err) => {
+        console.error("Failed to get local stream", err);
+        if (active) {
+          setMediaError("Camera/microphone access denied or unavailable.");
+        }
+      });
 
-    socket.on("call-ended", () => {
+    const handleCallEnded = () => {
+      setStatusMessage("Call ended");
+      finishCall(false);
+    };
+
+    const handleCallRejected = () => {
       stopRinging();
-      setCallEnded(true);
-      if (connectionRef.current) connectionRef.current.close();
-      onEndCall();
-    });
+      setStatusMessage(`${callerName || "User"} declined the call.`);
+      setTimeout(() => finishCall(false), 1200);
+    };
 
-    if (isReceivingCall && !callAccepted) {
+    const handleUserOffline = () => {
+      stopRinging();
+      setStatusMessage(`${callerName || "User"} is currently offline.`);
+      setTimeout(() => finishCall(false), 1500);
+    };
+
+    const handleAnswerMade = async (data) => {
+      stopRinging();
+      setCallAccepted(true);
+      setStatusMessage("");
+      if (connectionRef.current && data?.answer) {
+        try {
+          await connectionRef.current.setRemoteDescription(
+            new RTCSessionDescription(data.answer)
+          );
+        } catch (err) {
+          console.error("Error setting remote description:", err);
+        }
+      }
+    };
+
+    const handleIceCandidate = (data) => {
+      if (connectionRef.current && data?.candidate) {
+        connectionRef.current
+          .addIceCandidate(new RTCIceCandidate(data.candidate))
+          .catch((e) => console.error("Error adding ICE candidate:", e));
+      }
+    };
+
+    socket.on("call-ended", handleCallEnded);
+    socket.on("call-rejected", handleCallRejected);
+    socket.on("user-offline", handleUserOffline);
+    socket.on("answer-made", handleAnswerMade);
+    socket.on("ice-candidate-received", handleIceCandidate);
+
+    if (isReceivingCall) {
       startRinging();
     }
 
-    // Handle page refresh / close
     const handleBeforeUnload = () => {
-      if (targetUserId || callerSocketId) {
-        socket.emit("end-call", { to: targetUserId || callerSocketId });
+      const target = isReceivingCall ? callerSocketId : targetUserId;
+      if (target) {
+        socket.emit("end-call", { to: target });
       }
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
 
     return () => {
+      active = false;
       window.removeEventListener("beforeunload", handleBeforeUnload);
-      stopRinging();
-      socket.off("call-ended");
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((track) => track.stop());
-      }
-      if (connectionRef.current) connectionRef.current.close();
+      socket.off("call-ended", handleCallEnded);
+      socket.off("call-rejected", handleCallRejected);
+      socket.off("user-offline", handleUserOffline);
+      socket.off("answer-made", handleAnswerMade);
+      socket.off("ice-candidate-received", handleIceCandidate);
+      cleanupMediaAndPeer();
     };
-    // eslint-disable-next-line
-  }, [isReceivingCall]);
+  }, [
+    isReceivingCall,
+    callerName,
+    callerSocketId,
+    targetUserId,
+    startRinging,
+    stopRinging,
+    finishCall,
+    cleanupMediaAndPeer,
+  ]);
+
+  const createPeerConnection = (iceTarget) => {
+    const peerConnection = new RTCPeerConnection(ICE_SERVERS);
+    connectionRef.current = peerConnection;
+
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        peerConnection.addTrack(track, streamRef.current);
+      });
+    }
+
+    peerConnection.ontrack = (event) => {
+      setRemoteStream(event.streams[0]);
+    };
+
+    peerConnection.oniceconnectionstatechange = () => {
+      if (
+        peerConnection.iceConnectionState === "disconnected" ||
+        peerConnection.iceConnectionState === "failed" ||
+        peerConnection.iceConnectionState === "closed"
+      ) {
+        finishCall(false);
+      }
+    };
+
+    peerConnection.onicecandidate = (event) => {
+      if (event.candidate && iceTarget) {
+        socket.emit("ice-candidate", {
+          to: iceTarget,
+          candidate: event.candidate,
+        });
+      }
+    };
+
+    return peerConnection;
+  };
 
   const answerCall = async () => {
     stopRinging();
     setCallAccepted(true);
-    const peerConnection = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:global.stun.twilio.com:3478" }
-      ]
-    });
-    connectionRef.current = peerConnection;
-
-    if (stream) {
-      stream.getTracks().forEach((track) => {
-        peerConnection.addTrack(track, stream);
-      });
-    }
-
-    peerConnection.ontrack = (event) => {
-      setRemoteStream(event.streams[0]);
-    };
-
-    peerConnection.oniceconnectionstatechange = () => {
-      if (
-        peerConnection.iceConnectionState === "disconnected" ||
-        peerConnection.iceConnectionState === "failed" ||
-        peerConnection.iceConnectionState === "closed"
-      ) {
-        leaveCall();
-      }
-    };
-
-    peerConnection.onicecandidate = (event) => {
-      if (event.candidate) {
-        socket.emit("ice-candidate", {
+    try {
+      const peerConnection = createPeerConnection(callerSocketId);
+      if (offer) {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+        socket.emit("make-answer", {
+          answer,
           to: callerSocketId,
-          candidate: event.candidate,
         });
       }
-    };
-
-    socket.on("ice-candidate-received", (data) => {
-      if (data.candidate) {
-        peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(e => console.error(e));
-      }
-    });
-
-    if (offer) {
-      await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
-      const answer = await peerConnection.createAnswer();
-      await peerConnection.setLocalDescription(answer);
-
-      socket.emit("make-answer", {
-        answer: answer,
-        to: callerSocketId
-      });
+    } catch (err) {
+      console.error("Failed to answer call:", err);
+      setStatusMessage("Failed to connect call.");
     }
   };
 
   const callUser = async () => {
+    if (!targetUserId) {
+      setStatusMessage("Unable to reach user.");
+      return;
+    }
     setIsCalling(true);
+    setStatusMessage("");
     startRinging();
 
-    const peerConnection = new RTCPeerConnection({
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:global.stun.twilio.com:3478" }
-      ]
-    });
-    connectionRef.current = peerConnection;
+    try {
+      const peerConnection = createPeerConnection(targetUserId);
+      const newOffer = await peerConnection.createOffer();
+      await peerConnection.setLocalDescription(newOffer);
 
-    if (stream) {
-      stream.getTracks().forEach((track) => {
-        peerConnection.addTrack(track, stream);
+      socket.emit("call-user", {
+        userToCall: targetUserId,
+        offer: newOffer,
+        chatId,
+        callerId: localStorage.getItem("userId"),
       });
-    }
-
-    peerConnection.ontrack = (event) => {
-      setRemoteStream(event.streams[0]);
-    };
-
-    peerConnection.oniceconnectionstatechange = () => {
-      if (
-        peerConnection.iceConnectionState === "disconnected" ||
-        peerConnection.iceConnectionState === "failed" ||
-        peerConnection.iceConnectionState === "closed"
-      ) {
-        leaveCall();
-      }
-    };
-
-    peerConnection.onicecandidate = (event) => {
-      if (event.candidate) {
-        socket.emit("ice-candidate", {
-          to: targetUserId,
-          candidate: event.candidate,
-        });
-      }
-    };
-
-    socket.on("answer-made", async (data) => {
+    } catch (err) {
+      console.error("Failed to initiate call:", err);
       stopRinging();
-      setCallAccepted(true);
-      await peerConnection.setRemoteDescription(new RTCSessionDescription(data.answer));
-    });
-
-    socket.on("ice-candidate-received", (data) => {
-      if (data.candidate) {
-        peerConnection.addIceCandidate(new RTCIceCandidate(data.candidate)).catch(e => console.error(e));
-      }
-    });
-
-    const newOffer = await peerConnection.createOffer();
-    await peerConnection.setLocalDescription(new RTCSessionDescription(newOffer));
-
-    socket.emit("call-user", {
-      userToCall: targetUserId,
-      offer: newOffer,
-      chatId,
-      callerId: localStorage.getItem("userId")
-    });
+      setIsCalling(false);
+      setStatusMessage("Failed to start call.");
+    }
   };
 
   const leaveCall = () => {
-    stopRinging();
-    setCallEnded(true);
-    socket.emit("end-call", { to: targetUserId || callerSocketId });
-    if (connectionRef.current) connectionRef.current.close();
-    onEndCall();
+    if (isReceivingCall && !callAccepted) {
+      finishCall(false, true);
+    } else {
+      finishCall(true, false);
+    }
   };
 
   const toggleAudio = () => {
-    if (stream) {
+    if (streamRef.current) {
       const newState = !isAudioMuted;
-      stream.getAudioTracks().forEach(track => {
+      streamRef.current.getAudioTracks().forEach((track) => {
         track.enabled = !newState;
       });
       setIsAudioMuted(newState);
@@ -247,9 +309,9 @@ const VideoCall = ({
   };
 
   const toggleVideo = () => {
-    if (stream) {
+    if (streamRef.current) {
       const newState = !isVideoMuted;
-      stream.getVideoTracks().forEach(track => {
+      streamRef.current.getVideoTracks().forEach((track) => {
         track.enabled = !newState;
       });
       setIsVideoMuted(newState);
@@ -260,8 +322,6 @@ const VideoCall = ({
     <div className="fixed inset-0 z-[100] bg-[#111b21] flex flex-col h-[100dvh] w-screen overflow-hidden">
       {/* Video Area */}
       <div className="relative flex-1 w-full bg-black overflow-hidden flex items-center justify-center">
-        
-        {/* Remote Video or Status */}
         {callAccepted && !callEnded ? (
           <video
             playsInline
@@ -278,16 +338,24 @@ const VideoCall = ({
             <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gray-700 flex items-center justify-center overflow-hidden border-4 border-green-500 shadow-lg shadow-green-500/20 mb-6">
               <span className="text-3xl sm:text-4xl">📞</span>
             </div>
-            
-            <h2 className="text-xl sm:text-3xl font-light tracking-wide mb-8">
-              {isReceivingCall 
-                ? `Incoming Call from ${callerName}...` 
-                : isCalling 
-                  ? "Calling..." 
-                  : `Ready to call ${callerName}?`}
+
+            <h2 className="text-xl sm:text-3xl font-light tracking-wide mb-3">
+              {statusMessage
+                ? statusMessage
+                : isReceivingCall
+                ? `Incoming Call from ${callerName || "Unknown"}...`
+                : isCalling
+                ? `Calling ${callerName || ""}...`
+                : `Ready to call ${callerName || "User"}?`}
             </h2>
 
-            <div className="flex flex-wrap items-center justify-center gap-4">
+            {mediaError && (
+              <p className="text-xs sm:text-sm text-yellow-400 mb-6 max-w-md">
+                {mediaError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-center gap-4 mt-4">
               {isReceivingCall && !callAccepted && (
                 <button
                   onClick={answerCall}
@@ -297,7 +365,7 @@ const VideoCall = ({
                   <span className="font-semibold text-base sm:text-lg">Answer</span>
                 </button>
               )}
-              
+
               {!isReceivingCall && !callAccepted && !isCalling && (
                 <button
                   onClick={callUser}
@@ -308,8 +376,7 @@ const VideoCall = ({
                 </button>
               )}
 
-              {/* Decline / Cancel Call button visible before connection */}
-              {(!callAccepted) && (
+              {!callAccepted && (
                 <button
                   onClick={leaveCall}
                   className="bg-red-500 hover:bg-red-600 px-6 sm:px-8 py-3 sm:py-4 rounded-full flex items-center shadow-lg transform transition hover:scale-105 active:scale-95"
@@ -338,7 +405,9 @@ const VideoCall = ({
               autoPlay
               className="w-full h-full object-cover transform scale-x-[-1]"
             />
-            <div className="absolute bottom-1 left-1 bg-black/60 px-1.5 py-0.5 rounded text-[10px] text-white">You</div>
+            <div className="absolute bottom-1 left-1 bg-black/60 px-1.5 py-0.5 rounded text-[10px] text-white">
+              You
+            </div>
           </div>
         )}
       </div>
@@ -347,12 +416,20 @@ const VideoCall = ({
       <div className="h-20 sm:h-24 w-full bg-[#202c33] flex items-center justify-center space-x-6 sm:space-x-8 px-4 flex-shrink-0 z-20">
         <button
           onClick={toggleAudio}
-          className={`p-3 sm:p-4 rounded-full transition-colors ${isAudioMuted ? "bg-red-500 hover:bg-red-600 text-white" : "bg-gray-700 hover:bg-gray-600 text-white"}`}
+          className={`p-3 sm:p-4 rounded-full transition-colors ${
+            isAudioMuted
+              ? "bg-red-500 hover:bg-red-600 text-white"
+              : "bg-gray-700 hover:bg-gray-600 text-white"
+          }`}
           title={isAudioMuted ? "Unmute Audio" : "Mute Audio"}
         >
-          {isAudioMuted ? <MicOff className="w-5 h-5 sm:w-6 sm:h-6" /> : <Mic className="w-5 h-5 sm:w-6 sm:h-6" />}
+          {isAudioMuted ? (
+            <MicOff className="w-5 h-5 sm:w-6 sm:h-6" />
+          ) : (
+            <Mic className="w-5 h-5 sm:w-6 sm:h-6" />
+          )}
         </button>
-        
+
         {callAccepted && (
           <button
             onClick={leaveCall}
@@ -362,13 +439,21 @@ const VideoCall = ({
             <PhoneOff className="w-6 h-6 sm:w-8 sm:h-8" />
           </button>
         )}
-        
+
         <button
           onClick={toggleVideo}
-          className={`p-3 sm:p-4 rounded-full transition-colors ${isVideoMuted ? "bg-red-500 hover:bg-red-600 text-white" : "bg-gray-700 hover:bg-gray-600 text-white"}`}
+          className={`p-3 sm:p-4 rounded-full transition-colors ${
+            isVideoMuted
+              ? "bg-red-500 hover:bg-red-600 text-white"
+              : "bg-gray-700 hover:bg-gray-600 text-white"
+          }`}
           title={isVideoMuted ? "Enable Video" : "Disable Video"}
         >
-          {isVideoMuted ? <VideoOff className="w-5 h-5 sm:w-6 sm:h-6" /> : <Video className="w-5 h-5 sm:w-6 sm:h-6" />}
+          {isVideoMuted ? (
+            <VideoOff className="w-5 h-5 sm:w-6 sm:h-6" />
+          ) : (
+            <Video className="w-5 h-5 sm:w-6 sm:h-6" />
+          )}
         </button>
       </div>
     </div>

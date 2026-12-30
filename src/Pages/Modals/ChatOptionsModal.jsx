@@ -1,11 +1,9 @@
-import React,{ useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useContext } from "react";
 import {
   Info,
-  CheckSquare,
   BellOff,
-  Timer,
   Heart,
+  Archive,
   XCircle,
   Flag,
   Ban,
@@ -13,189 +11,150 @@ import {
   Trash2,
 } from "lucide-react";
 import api from "../../utils/api.js";
+import { AuthContext } from "../../context/AuthContext";
 
-const ChatOptionsModal = ({ isOpen, onClose, chatId, selectedChat }) => {
-  const navigate = useNavigate();
+const ChatOptionsModal = ({
+  isOpen,
+  onClose,
+  chatId,
+  selectedChat,
+  onOpenContactInfo,
+  onCloseChat,
+  onClearMessages,
+  onChatUpdated,
+  onChatDeleted,
+}) => {
+  const { currentUser, refreshCurrentUser } = useContext(AuthContext);
   const chat = selectedChat || {};
 
-  const [isMuted, setIsMuted] = useState(
-    localStorage.getItem(`chat_${chatId}_muted`) === "true" || false
+  if (!isOpen || !chatId) return null;
+
+  const isBlocked = Boolean(
+    chat.targetUserId &&
+      currentUser?.blockedUsers?.some(
+        (u) => (u?._id || u)?.toString() === chat.targetUserId.toString()
+      )
   );
-  const [isDisappearing, setIsDisappearing] = useState(
-    localStorage.getItem(`chat_${chatId}_disappearing`) === "true" || false
-  );
-  const [isFavourite, setIsFavourite] = useState(
-    localStorage.getItem(`chat_${chatId}_favourite`) === "true" || false
-  );
 
-  useEffect(() => {
-    localStorage.setItem(`chat_${chatId}_muted`, isMuted);
-    localStorage.setItem(`chat_${chatId}_disappearing`, isDisappearing);
-    localStorage.setItem(`chat_${chatId}_favourite`, isFavourite);
-  }, [chatId, isMuted, isDisappearing, isFavourite]);
-
-  const handleContactInfo = () => {
-    onClose();
-    navigate("/profile", { state: { chatId } });
-  };
-
-  const handleSelectMessages = () => {
-    alert("Select messages feature coming soon!");
-    navigate("/under-construction");
-  };
-
-  const handleMuteNotifications = () => {
-    setIsMuted(!isMuted);
-    alert(
-      isMuted
-        ? `${chat.name}'s notifications unmuted!`
-        : `${chat.name}'s notifications muted!`
-    );
-  };
-
-  const handleDisappearingMessages = () => {
-    setIsDisappearing(!isDisappearing);
-    alert(
-      isDisappearing
-        ? `Disappearing messages turned off for ${chat.name}!`
-        : `Disappearing messages turned on for ${chat.name}!`
-    );
-  };
-
-  const handleAddToFavourites = () => {
-    setIsFavourite(!isFavourite);
-    alert(
-      isFavourite
-        ? `${chat.name} removed from favourites!`
-        : `${chat.name} added to favourites!`
-    );
-  };
-
-  const handleCloseChat = () => {
-    alert(`Closed chat with ${chat.name}!`);
-    onClose();
+  const handleToggle = async (endpoint, field) => {
+    try {
+      const res = await api.put(`/chat/${chatId}/${endpoint}`, {});
+      if (res.data.success) {
+        onChatUpdated?.(chatId, { [field]: res.data[field] });
+      }
+    } catch (err) {
+      console.error(`Failed to toggle ${field}:`, err);
+    } finally {
+      onClose();
+    }
   };
 
   const handleReport = async () => {
-    if (!chat.targetUserId) {
-      alert("Cannot report a group chat currently.");
-      return;
-    }
+    if (!chat.targetUserId) return;
     try {
-      const token = localStorage.getItem("accessToken");
-      await api.post("/users/report", { targetUserId: chat.targetUserId }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      alert(`Reported ${chat.name}!`);
-      onClose();
+      await api.post("/users/report", { targetUserId: chat.targetUserId });
     } catch (err) {
-      alert("Failed to report user.");
+      console.error("Failed to report user:", err);
+    } finally {
+      onClose();
     }
   };
 
-  const handleBlock = async () => {
-    if (!chat.targetUserId) {
-      alert("Cannot block a group chat.");
-      return;
-    }
+  const handleBlockToggle = async () => {
+    if (!chat.targetUserId) return;
     try {
-      const token = localStorage.getItem("accessToken");
-      await api.post("/users/block", { targetUserId: chat.targetUserId }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      alert(`Blocked ${chat.name}!`);
-      onClose();
+      if (isBlocked) {
+        await api.post("/users/unblock", { targetUserId: chat.targetUserId });
+      } else {
+        await api.post("/users/block", { targetUserId: chat.targetUserId });
+      }
+      refreshCurrentUser?.();
     } catch (err) {
-      alert("Failed to block user.");
+      console.error("Failed to block/unblock user:", err);
+    } finally {
+      onClose();
     }
   };
 
   const handleClearChat = async () => {
     try {
-      const token = localStorage.getItem("accessToken");
-      await api.put(`/chat/${chatId}/clear`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      alert(`Cleared chat with ${chat.name}!`);
-      onClose();
+      await api.put(`/chat/${chatId}/clear`, {});
+      onClearMessages?.();
     } catch (err) {
-      alert("Failed to clear chat.");
+      console.error("Failed to clear chat:", err);
+    } finally {
+      onClose();
     }
   };
 
   const handleDeleteChat = async () => {
     try {
-      const token = localStorage.getItem("accessToken");
-      await api.put(`/chat/${chatId}/delete`, {}, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      alert(`Deleted chat with ${chat.name}!`);
-      // Optionally trigger an event to update the sidebar
-      onClose();
+      await api.put(`/chat/${chatId}/delete`, {});
+      onChatDeleted?.(chatId);
     } catch (err) {
-      alert("Failed to delete chat.");
+      console.error("Failed to delete chat:", err);
+    } finally {
+      onClose();
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div
-      onClick={onClose}
-      className="fixed mt-8 inset-0 z-50 flex items-start justify-end p-4 bg-black/10"
-    >
+    <div onClick={onClose} className="fixed inset-0 z-50">
       <div
-        className="bg-[#202c33] text-white w-60 rounded-md shadow-lg py-2"
+        className="absolute right-3 top-14 bg-[#202c33] text-white w-60 rounded-md shadow-xl py-2 border border-gray-700"
         onClick={(e) => e.stopPropagation()}
       >
         <ul className="text-sm space-y-1 px-2">
           <Option
             icon={<Info className="w-4 h-4" />}
-            text="Contact info"
-            onClick={handleContactInfo}
-          />
-          <Option
-            icon={<CheckSquare className="w-4 h-4" />}
-            text="Select messages"
-            onClick={handleSelectMessages}
+            text={chat.isGroup ? "Group info" : "Contact info"}
+            onClick={() => {
+              onClose();
+              onOpenContactInfo?.();
+            }}
           />
           <Option
             icon={<BellOff className="w-4 h-4" />}
-            text={isMuted ? "Unmute notifications" : "Mute notifications"}
-            onClick={handleMuteNotifications}
-          />
-          <Option
-            icon={<Timer className="w-4 h-4" />}
-            text={
-              isDisappearing
-                ? "Disable disappearing messages"
-                : "Disappearing messages"
-            }
-            onClick={handleDisappearingMessages}
+            text={chat.isMuted ? "Unmute notifications" : "Mute notifications"}
+            onClick={() => handleToggle("mute", "isMuted")}
           />
           <Option
             icon={<Heart className="w-4 h-4" />}
-            text={isFavourite ? "Remove from favourites" : "Add to favourites"}
-            onClick={handleAddToFavourites}
+            text={
+              chat.isFavourite ? "Remove from favourites" : "Add to favourites"
+            }
+            onClick={() => handleToggle("favourite", "isFavourite")}
+          />
+          <Option
+            icon={<Archive className="w-4 h-4" />}
+            text={chat.isArchived ? "Unarchive chat" : "Archive chat"}
+            onClick={() => handleToggle("archive", "isArchived")}
           />
           <Option
             icon={<XCircle className="w-4 h-4" />}
             text="Close chat"
-            onClick={handleCloseChat}
+            onClick={() => {
+              onClose();
+              onCloseChat?.();
+            }}
           />
           <hr className="border-gray-600 my-1" />
-          <Option
-            icon={<Flag className="w-4 h-4" />}
-            text="Report"
-            danger
-            onClick={handleReport}
-          />
-          <Option
-            icon={<Ban className="w-4 h-4" />}
-            text="Block"
-            danger
-            onClick={handleBlock}
-          />
+          {!chat.isGroup && chat.targetUserId && (
+            <>
+              <Option
+                icon={<Flag className="w-4 h-4" />}
+                text="Report"
+                danger
+                onClick={handleReport}
+              />
+              <Option
+                icon={<Ban className="w-4 h-4" />}
+                text={isBlocked ? "Unblock" : "Block"}
+                danger
+                onClick={handleBlockToggle}
+              />
+            </>
+          )}
           <Option
             icon={<Trash className="w-4 h-4" />}
             text="Clear chat"

@@ -1,15 +1,31 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, UserPlus, Users, Group, X } from "lucide-react";
+import { ArrowLeft, Users, X, Loader2 } from "lucide-react";
 import api from "../../utils/api";
 
-
-const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
-  const ref = useRef();
+const NewChatOverlay = ({
+  isOpen,
+  initialGroupMode = false,
+  onClose,
+  users,
+  onStartChat,
+}) => {
+  const ref = useRef(null);
   const [search, setSearch] = useState("");
   const [selectedUsers, setSelectedUsers] = useState([]);
   const [groupName, setGroupName] = useState("");
-  const [isGroupMode, setIsGroupMode] = useState(false);
+  const [isGroupMode, setIsGroupMode] = useState(initialGroupMode);
   const [error, setError] = useState(null);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setIsGroupMode(initialGroupMode);
+      setError(null);
+      setSearch("");
+      setSelectedUsers([]);
+      setGroupName("");
+    }
+  }, [isOpen, initialGroupMode]);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -31,36 +47,7 @@ const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
           : [...prev, user.id]
       );
     } else {
-      // Start one-on-one chat
-      createOneOnOneChat(user.id);
-    }
-  };
-
-  const createOneOnOneChat = async (userId) => {
-    try {
-      const accessToken = localStorage.getItem("accessToken");
-      if (!accessToken) {
-        setError("Please log in to start a chat.");
-        return;
-      }
-
-      const res = await api.post(
-        "/chat",
-        { userId },
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-
-      if (res.data.success) {
-        onStartChat(userId); // Notify parent (ChatSidebar) to add and select the new chat
-        onClose();
-      }
-    } catch (err) {
-      console.error("Error starting new chat:", err);
-      setError("Failed to start chat. Please try again.");
+      onStartChat(user.id);
     }
   };
 
@@ -74,94 +61,69 @@ const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
       return;
     }
 
+    setCreating(true);
+    setError(null);
     try {
-      const accessToken = localStorage.getItem("accessToken");
-      if (!accessToken) {
-        setError("Please log in to create a group chat.");
-        return;
-      }
-
-      const res = await api.post(
-        "/chat/group",
-        {
-          name: groupName,
-          users: selectedUsers,
-        },
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
+      const res = await api.post("/chat/group", {
+        name: groupName.trim(),
+        users: selectedUsers,
+      });
 
       if (res.data.success) {
-        // Notify parent to add the new group chat
-        onStartChat(null, {
-          id: res.data.group._id,
-          name: res.data.group.chatName,
-          avatar: "https://randomuser.me/api/portraits/lego/3.jpg",
-          lastMessage: "",
-          time: new Date(res.data.group.createdAt).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-          unread: 0,
-          isFavourite: false,
-          isGroup: true,
-        });
-        onClose();
+        onStartChat(null, res.data.group);
       }
     } catch (err) {
       console.error("Error creating group chat:", err);
-      setError("Failed to create group chat. Please try again.");
+      setError(err.response?.data?.message || "Failed to create group chat.");
+    } finally {
+      setCreating(false);
     }
   };
 
-  const handleNewGroup = () => {
-    setIsGroupMode(true);
-    setError(null);
-  };
-
-  const handleBackFromGroup = () => {
-    setIsGroupMode(false);
-    setSelectedUsers([]);
-    setGroupName("");
-    setError(null);
-  };
-
-  const filteredUsers = users.filter((user) =>
-    user.name.toLowerCase().includes(search.toLowerCase())
+  const filteredUsers = users.filter(
+    (user) =>
+      user.name.toLowerCase().includes(search.toLowerCase()) ||
+      (user.email || "").toLowerCase().includes(search.toLowerCase())
   );
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex">
+    <div className="fixed inset-0 z-50 bg-black/50 flex">
       <div
         ref={ref}
-        className="w-full md:w-80 h-full bg-[#111b21] text-white overflow-y-auto relative p-4"
+        className="w-full md:w-80 h-full bg-[#111b21] text-white overflow-y-auto relative p-4 flex flex-col"
       >
         {/* Header */}
         <div className="flex items-center space-x-3 mb-4">
           {isGroupMode ? (
             <>
-              <ArrowLeft
-                className="w-5 h-5 cursor-pointer"
-                onClick={handleBackFromGroup}
-              />
+              <button
+                type="button"
+                onClick={() => {
+                  setIsGroupMode(false);
+                  setSelectedUsers([]);
+                  setGroupName("");
+                  setError(null);
+                }}
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
               <h2 className="text-lg font-semibold">New group</h2>
             </>
           ) : (
             <>
-              <ArrowLeft className="w-5 h-5 cursor-pointer" onClick={onClose} />
+              <button type="button" onClick={onClose}>
+                <ArrowLeft className="w-5 h-5" />
+              </button>
               <h2 className="text-lg font-semibold">New chat</h2>
             </>
           )}
         </div>
 
-        {/* Group Name Input (Group Mode) */}
+        {/* Group Name Input */}
         {isGroupMode && (
-          <div className="mb-4">
+          <div className="mb-3">
             <input
               type="text"
               placeholder="Enter group name"
@@ -175,49 +137,50 @@ const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
         {/* Search */}
         <input
           type="text"
-          placeholder="Search name or number"
+          placeholder="Search name or email"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full px-4 py-2 bg-transparent border border-green-500 rounded-full focus:outline-none text-sm placeholder:text-gray-400 mb-4"
+          className="w-full px-4 py-2 bg-transparent border border-green-500 rounded-full focus:outline-none text-sm placeholder:text-gray-400 mb-3"
         />
 
-        {/* Error Message */}
-        {error && <div className="text-red-400 text-sm mb-4">{error}</div>}
-
-        {/* Quick Actions (Non-Group Mode) */}
-        {!isGroupMode && (
-          <div className="space-y-3 my-4">
-            <Action
-              icon={<Users className="text-green-500" />}
-              label="New group"
-              onClick={handleNewGroup}
-            />
-            <Action
-              icon={<UserPlus className="text-green-500" />}
-              label="New contact"
-              onClick={() => alert("New contact feature coming soon!")}
-            />
-            <Action
-              icon={<Group className="text-green-500" />}
-              label="New community"
-              onClick={() => alert("New community feature coming soon!")}
-            />
+        {error && (
+          <div className="text-red-400 bg-red-500/10 rounded-md px-3 py-2 text-xs mb-3">
+            {error}
           </div>
         )}
 
-        {/* Selected Users (Group Mode) */}
+        {/* Quick Actions */}
+        {!isGroupMode && (
+          <div className="space-y-2 my-2">
+            <button
+              type="button"
+              className="w-full flex items-center space-x-3 hover:bg-[#2a3942] px-3 py-2 rounded-md text-left"
+              onClick={() => {
+                setIsGroupMode(true);
+                setError(null);
+              }}
+            >
+              <div className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center">
+                <Users className="text-green-500 w-4 h-4" />
+              </div>
+              <span className="text-sm font-medium">New group</span>
+            </button>
+          </div>
+        )}
+
+        {/* Selected Users */}
         {isGroupMode && selectedUsers.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-4">
+          <div className="flex flex-wrap gap-2 mb-3">
             {selectedUsers.map((userId) => {
               const user = users.find((u) => u.id === userId);
               return (
                 <div
                   key={userId}
-                  className="flex items-center space-x-2 bg-green-600 text-white px-2 py-1 rounded-full"
+                  className="flex items-center space-x-1.5 bg-green-600 text-white px-2.5 py-1 rounded-full preserve-color"
                 >
                   <span className="text-xs">{user?.name || "Unknown"}</span>
                   <X
-                    className="w-4 h-4 cursor-pointer"
+                    className="w-3.5 h-3.5 cursor-pointer"
                     onClick={() =>
                       setSelectedUsers((prev) =>
                         prev.filter((id) => id !== userId)
@@ -231,50 +194,50 @@ const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
         )}
 
         {/* Contacts */}
-        <h3 className="text-xs text-gray-400 uppercase my-3">
+        <h3 className="text-xs text-gray-400 uppercase my-2">
           Contacts on Gupshup
         </h3>
-        <div className="space-y-4">
+        <div className="space-y-2 flex-1 overflow-y-auto">
           {filteredUsers.length > 0 ? (
-            filteredUsers.map((user) => (
-              <div
-                key={user.id}
-                className={`flex items-center space-x-3 cursor-pointer hover:bg-[#2a3942] p-2 rounded-md ${
-                  selectedUsers.includes(user.id) ? "bg-[#2a3942]" : ""
-                }`}
-                onClick={() => handleSelectUser(user)}
-              >
-                {user.avatar ? (
+            filteredUsers.map((user) => {
+              const selected = selectedUsers.includes(user.id);
+              return (
+                <div
+                  key={user.id}
+                  className={`flex items-center space-x-3 cursor-pointer hover:bg-[#2a3942] p-2 rounded-md ${
+                    selected ? "bg-[#2a3942] ring-1 ring-green-500" : ""
+                  }`}
+                  onClick={() => handleSelectUser(user)}
+                >
                   <img
                     src={user.avatar}
                     alt={user.name}
-                    className="w-10 h-10 rounded-full"
+                    className="w-10 h-10 rounded-full object-cover"
                   />
-                ) : (
-                  <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center">
-                    <span className="text-sm">{user.name[0]}</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{user.name}</p>
+                    <p className="text-xs text-gray-400 truncate">
+                      {user.status || "Available"}
+                    </p>
                   </div>
-                )}
-                <div>
-                  <p className="text-sm font-medium">{user.name}</p>
-                  <p className="text-xs text-gray-400">
-                    {user.status || "Available"}
-                  </p>
                 </div>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="text-gray-400 text-sm">No contacts found.</div>
           )}
         </div>
 
-        {/* Create Group Button (Group Mode) */}
+        {/* Create Group Button */}
         {isGroupMode && (
-          <div className="mt-4">
+          <div className="pt-3 border-t border-gray-700 mt-3">
             <button
-              className="w-full bg-green-600 text-white py-2 rounded-full"
+              type="button"
+              disabled={creating}
+              className="w-full bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white py-2 rounded-full flex items-center justify-center gap-2 text-sm font-medium preserve-color"
               onClick={createGroupChat}
             >
+              {creating && <Loader2 className="w-4 h-4 animate-spin" />}
               Create Group
             </button>
           </div>
@@ -283,17 +246,5 @@ const NewChatOverlay = ({ isOpen, onClose, users, onStartChat }) => {
     </div>
   );
 };
-
-const Action = ({ icon, label, onClick }) => (
-  <div
-    className="flex items-center space-x-3 cursor-pointer hover:bg-[#2a3942] px-3 py-2 rounded-md"
-    onClick={onClick}
-  >
-    <div className="w-8 h-8 bg-white/10 rounded-full flex items-center justify-center">
-      {icon}
-    </div>
-    <span className="text-sm">{label}</span>
-  </div>
-);
 
 export default NewChatOverlay;
