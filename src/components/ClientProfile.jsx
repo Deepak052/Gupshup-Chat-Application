@@ -154,10 +154,10 @@ const ClientProfile = ({
   return (
     <div
       ref={containerRef}
-      className="w-full sm:w-[380px] h-full bg-[#111b21] text-white p-4 overflow-y-auto flex flex-col"
+      className="w-full sm:w-[380px] max-w-full h-[100dvh] bg-[#111b21] text-white flex flex-col overflow-hidden"
     >
       {/* Header */}
-      <div className="flex items-center space-x-3 mb-5 pb-3 border-b border-gray-700/60">
+      <div className="flex items-center space-x-3 p-4 border-b border-gray-700/60 flex-shrink-0">
         <button type="button" onClick={onClose} className="hover:text-green-400">
           <ArrowLeft className="w-5 h-5" />
         </button>
@@ -165,6 +165,8 @@ const ClientProfile = ({
           {chat?.isGroup ? "Group Info" : "Contact Info"}
         </h2>
       </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-4">
 
       {feedback && (
         <div className="mb-3 px-3 py-2 text-xs rounded-md bg-green-600/20 border border-green-500/40 text-green-300">
@@ -391,6 +393,7 @@ const ClientProfile = ({
           <Trash2 className="w-4 h-4" />
           <span>Delete chat</span>
         </button>
+      </div>
       </div>
     </div>
   );

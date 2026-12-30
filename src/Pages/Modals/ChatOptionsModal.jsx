@@ -101,7 +101,7 @@ const ChatOptionsModal = ({
   return (
     <div onClick={onClose} className="fixed inset-0 z-50">
       <div
-        className="absolute right-3 top-14 bg-[#202c33] text-white w-60 rounded-md shadow-xl py-2 border border-gray-700"
+        className="absolute right-3 top-14 bg-[#202c33] text-white w-60 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto rounded-md shadow-xl py-2 border border-gray-700"
         onClick={(e) => e.stopPropagation()}
       >
         <ul className="text-sm space-y-1 px-2">

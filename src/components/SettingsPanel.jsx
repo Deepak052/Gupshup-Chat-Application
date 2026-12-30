@@ -144,9 +144,9 @@ const SettingsPanel = ({ onClose, onOpenProfile }) => {
   );
 
   return (
-    <div className="w-full sm:w-[380px] h-screen bg-[#111b21] text-white flex flex-col overflow-y-auto">
+    <div className="w-full sm:w-[380px] max-w-full h-[100dvh] bg-[#111b21] text-white flex flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex items-center p-4 border-b border-gray-700">
+      <div className="flex items-center p-4 border-b border-gray-700 flex-shrink-0">
         <button
           type="button"
           onClick={() => (activeView === "main" ? onClose() : setActiveView("main"))}
@@ -160,6 +160,8 @@ const SettingsPanel = ({ onClose, onOpenProfile }) => {
             : activeView.charAt(0).toUpperCase() + activeView.slice(1)}
         </h2>
       </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto">
 
       {feedback && (
         <div className="mx-4 mt-3 px-3 py-2 text-xs rounded-md bg-green-600/20 border border-green-500/40 text-green-300">
@@ -343,6 +345,7 @@ const SettingsPanel = ({ onClose, onOpenProfile }) => {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 };

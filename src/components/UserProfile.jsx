@@ -130,13 +130,14 @@ const UserProfile = ({ onClose }) => {
   };
 
   return (
-    <div className="w-full sm:w-[380px] h-screen bg-[#111b21] text-white flex flex-col overflow-y-auto">
-      <div className="flex items-center p-4 border-b border-gray-700">
+    <div className="w-full sm:w-[380px] max-w-full h-[100dvh] bg-[#111b21] text-white flex flex-col overflow-hidden">
+      <div className="flex items-center p-4 border-b border-gray-700 flex-shrink-0">
         <button type="button" onClick={onClose} className="mr-4 hover:text-green-400">
           <ArrowLeft className="w-5 h-5" />
         </button>
         <h2 className="text-lg font-semibold">Profile</h2>
       </div>
+      <div className="flex-1 min-h-0 overflow-y-auto pb-8">
 
       {feedback && (
         <div className="mx-6 mt-4 px-3 py-2 text-xs rounded-md bg-green-600/20 border border-green-500/40 text-green-300">
@@ -258,6 +259,7 @@ const UserProfile = ({ onClose }) => {
             </>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

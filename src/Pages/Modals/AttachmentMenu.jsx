@@ -31,7 +31,7 @@ const AttachmentMenu = ({ isOpen, onClose, onOptionClick }) => {
   return (
     <div
       ref={menuRef}
-      className="absolute bottom-14 left-3 w-48 bg-[#202c33] text-white rounded-md shadow-xl py-2 z-50 border border-gray-700"
+      className="absolute bottom-14 left-3 w-48 max-w-[calc(100vw-1.5rem)] max-h-[60dvh] overflow-y-auto bg-[#202c33] text-white rounded-md shadow-xl py-2 z-50 border border-gray-700"
     >
       <ul className="space-y-1 text-sm px-2">
         {options.map((option) => {

@@ -107,24 +107,25 @@ const ChatSidebar = ({
   });
 
   return (
-    <div className="h-screen w-full md:w-80 bg-[#1e1e1e] text-white flex flex-col border-r border-gray-700 relative">
+    <div className="h-[100dvh] w-full md:w-80 bg-[#1e1e1e] text-white flex flex-col border-r border-gray-700 relative overflow-hidden">
       {/* Header */}
-      <div className="p-4 flex items-center justify-between flex-shrink-0">
-        <div className="flex items-center space-x-2">
+      <div className="px-3 sm:px-4 py-3 flex items-center justify-between flex-shrink-0">
+        <div className="flex items-center space-x-2 min-w-0">
           {showArchived && (
             <button
               type="button"
+              aria-label="Back to chats"
               onClick={() => setShowArchived(false)}
-              className="text-gray-300 hover:text-white"
+              className="text-gray-300 hover:text-white p-1 -ml-1 rounded-full hover:bg-[#2a2a2a]"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
-          <h1 className="text-xl font-bold">
+          <h1 className="text-lg sm:text-xl font-bold truncate">
             {showArchived ? "Archived" : "Gupshup"}
           </h1>
         </div>
-        <div className="flex items-center space-x-3 relative">
+        <div className="flex items-center space-x-1 sm:space-x-2 relative flex-shrink-0">
           <button
             type="button"
             title="New chat"
@@ -132,7 +133,7 @@ const ChatSidebar = ({
               setNewChatGroupMode(false);
               setIsNewChatOpen(true);
             }}
-            className="hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+            className="hover:bg-[#2a2a2a] p-2 rounded-full transition"
           >
             <Plus className="w-5 h-5" />
           </button>
@@ -140,7 +141,7 @@ const ChatSidebar = ({
             type="button"
             title="Settings"
             onClick={() => navigate("/settings")}
-            className="md:hidden hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+            className="md:hidden hover:bg-[#2a2a2a] p-2 rounded-full transition"
           >
             <Settings className="w-5 h-5" />
           </button>
@@ -148,7 +149,7 @@ const ChatSidebar = ({
             type="button"
             title="More options"
             onClick={() => setOpenOptionModal((prev) => !prev)}
-            className="hover:bg-[#2a2a2a] p-1.5 rounded-full transition"
+            className="hover:bg-[#2a2a2a] p-2 rounded-full transition"
           >
             <MoreVertical className="w-5 h-5" />
           </button>
@@ -189,13 +190,13 @@ const ChatSidebar = ({
 
       {/* Filter Tabs */}
       {!showArchived && (
-        <div className="px-3 flex space-x-1.5 mb-3 text-xs flex-wrap gap-y-2 flex-shrink-0">
+        <div className="px-3 flex space-x-1.5 mb-3 text-xs flex-nowrap overflow-x-auto scrollbar-hide flex-shrink-0">
           {["All", "Unread", "Favourites", "Groups"].map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`px-3 py-1 rounded-full transition ${
+              className={`px-3 py-1.5 rounded-full transition flex-shrink-0 whitespace-nowrap ${
                 activeTab === tab
                   ? "bg-green-600 text-white preserve-color"
                   : "bg-[#2a2a2a] text-gray-300 hover:bg-[#333333]"
@@ -325,34 +326,50 @@ const ChatSidebar = ({
       {/* Starred Messages Modal */}
       {showStarredModal && (
         <div className="fixed inset-0 z-50 bg-black/50 flex">
-          <div className="w-full md:w-96 h-full bg-[#111b21] text-white flex flex-col p-4 shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-700">
-              <div className="flex items-center space-x-2">
-                <Star className="w-5 h-5 text-yellow-400 fill-yellow-400" />
-                <h2 className="text-lg font-semibold">Starred Messages</h2>
+          <div className="w-full sm:w-96 md:w-[400px] max-w-full h-[100dvh] bg-[#111b21] text-white flex flex-col overflow-hidden shadow-2xl border-r border-gray-700/60">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700 flex-shrink-0">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <button
+                  type="button"
+                  aria-label="Back"
+                  onClick={() => setShowStarredModal(false)}
+                  className="sm:hidden p-1.5 -ml-1.5 rounded-full hover:bg-[#2a3942]"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <Star className="w-5 h-5 text-yellow-400 fill-yellow-400 flex-shrink-0" />
+                <h2 className="text-base sm:text-lg font-semibold truncate">
+                  Starred Messages
+                </h2>
               </div>
               <button
                 type="button"
+                aria-label="Close starred messages"
                 onClick={() => setShowStarredModal(false)}
-                className="text-gray-400 hover:text-white"
+                className="hidden sm:flex text-gray-400 hover:text-white p-1.5 rounded-full hover:bg-[#2a3942]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto py-3 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-2.5">
               {loadingStarred ? (
-                <p className="text-sm text-gray-400">Loading starred messages...</p>
+                <p className="text-sm text-gray-400 text-center py-8">
+                  Loading starred messages...
+                </p>
               ) : starredMessages.length === 0 ? (
-                <p className="text-sm text-gray-400 text-center mt-10">
-                  No starred messages yet. Hover a message in a chat and click the star icon.
+                <p className="text-sm text-gray-400 text-center mt-10 px-4">
+                  No starred messages yet. Select a message in a chat and tap the star icon.
                 </p>
               ) : (
                 starredMessages.map((msg) => {
-                  const senderName = `${msg.sender?.firstName || ""} ${msg.sender?.lastName || ""}`.trim() || "Unknown";
+                  const senderName =
+                    `${msg.sender?.firstName || ""} ${msg.sender?.lastName || ""}`.trim() ||
+                    "Unknown";
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={msg._id}
-                      className="bg-[#202c33] rounded-lg p-3 space-y-1 cursor-pointer hover:bg-[#2a3942]"
+                      className="w-full text-left bg-[#202c33] rounded-lg p-3 space-y-1.5 cursor-pointer hover:bg-[#2a3942] active:bg-[#2a3942] transition"
                       onClick={() => {
                         const targetChat = chatList.find((c) => c.id === msg.chat?._id);
                         if (targetChat) {
@@ -361,23 +378,25 @@ const ChatSidebar = ({
                         }
                       }}
                     >
-                      <div className="flex justify-between text-xs text-green-400">
-                        <span>{senderName}</span>
-                        <span className="text-gray-400">
+                      <div className="flex justify-between items-center gap-2 text-xs text-green-400">
+                        <span className="truncate font-medium">{senderName}</span>
+                        <span className="text-gray-400 flex-shrink-0">
                           {new Date(msg.createdAt).toLocaleDateString()}
                         </span>
                       </div>
                       <p className="text-sm text-gray-100 break-words">
                         {msg.content ||
-                          (msg.attachments?.length ? `📎 ${msg.attachments[0].name || "Attachment"}` : "")}
+                          (msg.attachments?.length
+                            ? `📎 ${msg.attachments[0].name || "Attachment"}`
+                            : "")}
                       </p>
-                    </div>
+                    </button>
                   );
                 })
               )}
             </div>
           </div>
-          <div className="flex-1" onClick={() => setShowStarredModal(false)} />
+          <div className="hidden sm:block flex-1" onClick={() => setShowStarredModal(false)} />
         </div>
       )}
     </div>

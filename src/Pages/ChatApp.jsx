@@ -261,7 +261,7 @@ const ChatApp = ({ showSettings = false, showUserProfile = false }) => {
   );
 
   return (
-    <div className="gupshup-app flex h-screen w-screen overflow-hidden bg-gray-900 text-white relative">
+    <div className="gupshup-app flex h-[100dvh] w-screen overflow-hidden bg-gray-900 text-white relative">
       {/* Left Icon Rail - Hidden on mobile */}
       <div className="hidden md:flex w-16 flex-shrink-0 bg-[#1e1e1e] border-r border-gray-700 z-30">
         <Sidebar
@@ -361,7 +361,7 @@ const ChatApp = ({ showSettings = false, showUserProfile = false }) => {
 
       {/* Right Drawer: ClientProfile */}
       {showClientProfile && selectedChat && (
-        <div className="fixed right-0 top-0 h-full w-full sm:w-[380px] bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
+        <div className="fixed right-0 top-0 h-[100dvh] w-full sm:w-[380px] max-w-full bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
           <ClientProfile
             chat={selectedChat}
             isOnline={
@@ -378,14 +378,14 @@ const ChatApp = ({ showSettings = false, showUserProfile = false }) => {
 
       {/* Right Drawer: UserProfile */}
       {showUserProfile && location.pathname === "/profile" && (
-        <div className="fixed right-0 top-0 h-full w-full sm:w-[380px] bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
+        <div className="fixed right-0 top-0 h-[100dvh] w-full sm:w-[380px] max-w-full bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
           <UserProfile onClose={() => navigate("/")} />
         </div>
       )}
 
       {/* Right Drawer: SettingsPanel */}
       {showSettings && location.pathname === "/settings" && (
-        <div className="fixed right-0 top-0 h-full w-full sm:w-[380px] bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
+        <div className="fixed right-0 top-0 h-[100dvh] w-full sm:w-[380px] max-w-full bg-[#111b21] border-l border-gray-700 z-40 shadow-2xl">
           <SettingsPanel
             onClose={() => navigate("/")}
             onOpenProfile={() => navigate("/profile")}

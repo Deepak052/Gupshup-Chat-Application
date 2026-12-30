@@ -42,7 +42,7 @@ const OptionsModal = ({
   return (
     <div
       ref={modalRef}
-      className="absolute right-0 top-10 bg-[#202c33] text-white shadow-xl rounded-md w-52 py-2 z-50 border border-gray-700"
+      className="absolute right-0 top-11 bg-[#202c33] text-white shadow-xl rounded-md w-52 max-w-[calc(100vw-1.5rem)] max-h-[75dvh] overflow-y-auto py-2 z-50 border border-gray-700"
     >
       <ul className="space-y-1 text-sm px-2">
         <li

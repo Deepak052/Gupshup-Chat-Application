@@ -72,6 +72,7 @@ const ChatWindow = ({
   const [isVideoCallActive, setIsVideoCallActive] = useState(false);
   const [incomingCall, setIncomingCall] = useState(null);
   const [showContactPicker, setShowContactPicker] = useState(false);
+  const [activeMessageId, setActiveMessageId] = useState(null);
 
   const fileInputRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -359,7 +360,7 @@ const ChatWindow = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 h-screen bg-[#0b141a] bg-[url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png')] bg-cover bg-center relative min-w-0">
+    <div className="flex flex-col flex-1 h-[100dvh] bg-[#0b141a] bg-[url('https://user-images.githubusercontent.com/15075759/28719144-86dc0f70-73b1-11e7-911d-60d70fcded21.png')] bg-cover bg-center relative min-w-0">
       {isVideoCallActive && (
         <VideoCall
           chatId={incomingCall ? incomingCall.chatId : chatId}
@@ -506,11 +507,16 @@ const ChatWindow = ({
                 }`}
               >
                 <div
-                  className={`max-w-[82%] sm:max-w-[68%] ${
+                  onClick={() =>
+                    setActiveMessageId((prev) =>
+                      prev === msg.id ? null : msg.id
+                    )
+                  }
+                  className={`max-w-[85%] sm:max-w-[68%] ${
                     msg.type === "sent"
                       ? "bg-[#005c4b] preserve-color"
                       : "bg-[#202c33]"
-                  } text-white rounded-lg px-3 py-2 text-xs sm:text-sm relative whitespace-pre-line break-words shadow`}
+                  } text-white rounded-lg px-3 py-2 text-xs sm:text-sm relative whitespace-pre-line break-words shadow cursor-pointer sm:cursor-default`}
                 >
                   {selectedChat?.isGroup && msg.type === "received" && (
                     <div className="font-semibold text-[11px] text-green-400 mb-0.5">
@@ -569,11 +575,14 @@ const ChatWindow = ({
                     <span>{msg.time}</span>
                   </div>
 
-                  {/* Hover actions */}
+                  {/* Hover (desktop) / tap (mobile) actions */}
                   <div
-                    className={`hidden group-hover:flex items-center gap-1 absolute -top-3 ${
+                    onClick={(e) => e.stopPropagation()}
+                    className={`${
+                      activeMessageId === msg.id ? "flex" : "hidden"
+                    } group-hover:flex items-center gap-1.5 absolute -top-3.5 ${
                       msg.type === "sent" ? "left-2" : "right-2"
-                    } bg-[#111b21] border border-gray-700 rounded-full px-1.5 py-0.5 shadow`}
+                    } bg-[#111b21] border border-gray-700 rounded-full px-2 py-1 shadow z-10`}
                   >
                     <button
                       type="button"
@@ -681,27 +690,35 @@ const ChatWindow = ({
 
       {/* Share Contact Picker */}
       {showContactPicker && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-[#202c33] text-white rounded-xl w-full max-w-sm p-4 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-700 pb-2">
-              <h3 className="font-semibold">Share Contact</h3>
+        <div
+          onClick={() => setShowContactPicker(false)}
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-[#202c33] text-white rounded-xl w-full max-w-sm max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-700/60"
+          >
+            <div className="flex items-center justify-between border-b border-gray-700 px-4 py-3 flex-shrink-0">
+              <h3 className="font-semibold text-base">Share Contact</h3>
               <button
                 type="button"
                 onClick={() => setShowContactPicker(false)}
-                className="text-gray-400 hover:text-white"
+                className="text-gray-400 hover:text-white p-1 rounded-full hover:bg-[#2a3942]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="max-h-64 overflow-y-auto space-y-2">
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1.5">
               {allUsers.length === 0 ? (
-                <p className="text-sm text-gray-400">No contacts available.</p>
+                <p className="text-sm text-gray-400 text-center py-6">
+                  No contacts available.
+                </p>
               ) : (
                 allUsers.map((u) => (
                   <button
                     key={u.id}
                     type="button"
-                    className="w-full flex items-center gap-3 p-2 hover:bg-[#2a3942] rounded-lg text-left"
+                    className="w-full flex items-center gap-3 p-2.5 hover:bg-[#2a3942] active:bg-[#2a3942] rounded-lg text-left transition"
                     onClick={() => {
                       setShowContactPicker(false);
                       handleSendMessage(
@@ -712,9 +729,9 @@ const ChatWindow = ({
                     <img
                       src={u.avatar}
                       alt={u.name}
-                      className="w-9 h-9 rounded-full object-cover"
+                      className="w-10 h-10 rounded-full object-cover flex-shrink-0"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium truncate">{u.name}</p>
                       <p className="text-xs text-gray-400 truncate">
                         {u.email || u.phone || ""}
